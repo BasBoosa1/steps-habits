@@ -177,6 +177,7 @@ function habitState(h, d, F) {
   const tgt = F.quantity !== false && h.target > 1 ? h.target : 1;
   const done = day => { const v = h.log?.[day]; return v === true || (typeof v === 'number' && v >= tgt); };
   if (h.status !== 'active' || (h.until && d > h.until) || h.log?.[d] === 's' || done(d)) return 'closed';
+  if (h.freq?.type === 'days' && !h.freq.days?.includes(new Date(d + 'T12:00Z').getUTCDay())) return 'closed';
   if (h.freq?.type === 'weekly') {
     const start = addDays(d, -new Date(d + 'T12:00Z').getUTCDay());
     let c = 0; for (let i = 0; i < 7; i++) if (done(addDays(start, i))) c++;
@@ -196,6 +197,7 @@ async function sendDueReminders(env) {
     const now = localNow(row.tz);
     const date = now.min < (data.settings?.dayStart || 0) * 60 ? addDays(now.date, -1) : now.date;
     if (F.skip !== false && data.off?.[date]) continue;
+    if ((data.settings?.rest || []).includes(new Date(date + 'T12:00Z').getUTCDay()) && !data.on?.[date]) continue;
     const due = t => { const m = toMin(t); return m <= now.min && m > now.min - 5; };
     const open = (data.habits || []).filter(h => habitState(h, date, F) === 'open');
     const once = async k => (await env.DB.prepare('INSERT OR IGNORE INTO sent (user_id, day, k) VALUES (?, ?, ?)').bind(row.user_id, date, k).run()).meta.changes > 0;
