@@ -50,7 +50,10 @@ h2{font-size:13px;font-weight:600;color:var(--muted);margin:22px 4px 8px;letter-
 .back.muted{color:var(--ink)}
 .offbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 0;padding:12px 14px;border-radius:16px;
   background:var(--card);box-shadow:var(--shadow);font-size:15px}
-.week{display:flex;align-items:center;gap:2px;margin:12px 0 4px;touch-action:pan-y}
+.week{display:flex;align-items:center;gap:2px;margin:12px 0 4px}
+.pager{flex:1;min-width:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+.pager::-webkit-scrollbar{display:none}
+.pg{flex:0 0 100%;min-width:0;scroll-snap-align:center;scroll-snap-stop:always}
 .week .nav{background:none;border:0;color:var(--muted);padding:8px 2px;line-height:1}
 .week .nav:disabled{opacity:.25}
 .days{flex:1;display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -58,7 +61,7 @@ h2{font-size:13px;font-weight:600;color:var(--muted);margin:22px 4px 8px;letter-
 .d .l{font-size:12px;color:var(--muted);font-weight:600}
 .r{--p:0;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
   background:conic-gradient(var(--accent) calc(var(--p)*1%),var(--fill) 0);transition:transform .1s,--p .5s var(--ease)}
-.r span{width:32px;height:32px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:15px;font-weight:600}
+.r span{width:32px;height:32px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:15px;font-weight:600;transition:background .3s var(--ease),color .3s var(--ease)}
 .off .r{background:none;outline:2px dashed var(--line);outline-offset:-3px}
 .d.sel .r span{background:var(--ink);color:var(--bg)}
 .d.today .l{color:var(--accent)}
@@ -113,7 +116,7 @@ h2{font-size:13px;font-weight:600;color:var(--muted);margin:22px 4px 8px;letter-
 .mh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:17px}
 .mh .nav{background:none;border:0;color:var(--muted);padding:6px 10px;line-height:1}
 .mh .nav:disabled{opacity:.25}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px 0;justify-items:center;touch-action:pan-y}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px 0;justify-items:center}
 .cal .h{font-size:12px;font-weight:600;color:var(--muted)}
 .cd{background:none;border:0;padding:0}
 .cd:disabled{opacity:.35}

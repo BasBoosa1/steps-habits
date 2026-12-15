@@ -12,7 +12,7 @@ const ICON = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d
 const PREV = ICON('m9 6 6 6-6 6'), NEXT = ICON('m15 6-6 6 6 6'), CLOSE = ICON('M6 6l12 12M18 6 6 18'), UP = ICON('M12 19V5M6 11l6-6 6 6'), DOWN = ICON('M12 5v14M6 13l6 6 6-6');
 
 let S = load();
-let view = 'today', day = today(), anchor = day, draft = null, imp = null, popId = null;
+let view = 'today', day = today(), draft = null, imp = null, popId = null;
 let month = day.slice(0, 7), hMonth = month, statsId = null, noClick = 0, dragging = null;
 let filt = { st: 'all', tm: 'all' }, filtOpen = false;
 
@@ -201,6 +201,11 @@ function render() {
   });
   if (moved.length) { main.offsetWidth; moved.forEach(([el, [c, st]]) => { el.className = c; el.setAttribute('style', st || ''); }); }
   const yr = main.querySelector('.year'); if (yr) yr.scrollLeft = -yr.scrollWidth;
+  centerPagers(main);
+  if (view !== render.v) {
+    render.v = view;
+    if (!still()) main.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE });
+  }
   if (popId) { main.querySelector(`.card[data-id="${popId}"]`)?.classList.add('pop'); popId = null; }
 }
 
@@ -211,15 +216,56 @@ function emptyState() {
     <button class="btn soft" data-act="quick">הוסף הרגל</button></div>`;
 }
 
-function weekStrip() {
+// ---------- pagers: weeks and months slide with the phone's own scroll physics ----------
+// Each pager holds [older, current, newer]. Native scroll-snap does the drag, momentum and snap;
+// once it settles on a neighbour we move the state one step and re-center, which looks identical.
+const EASE = 'cubic-bezier(.23,1,.32,1)';
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rtl = () => getComputedStyle(document.documentElement).direction === 'rtl';
+const pager = (k, pages) => `<div class="pager" data-pager="${k}">${pages.filter(Boolean).map(p => `<div class="pg">${p}</div>`).join('')}</div>`;
+function centerPagers(root) { root.querySelectorAll('.pager').forEach(p => { p.scrollLeft = (rtl() ? -1 : 1) * p.clientWidth; }); }
+function stepPager(k, dir) {
+  const p = document.querySelector(`[data-pager="${k}"]`);
+  if (p) p.scrollBy({ left: (rtl() ? -dir : dir) * p.clientWidth, behavior: still() ? 'auto' : 'smooth' });
+}
+function settlePager(p) {
+  const w = p.clientWidth, x = Math.abs(p.scrollLeft), i = Math.round(x / w);
+  if (!w || touching || i === 1 || Math.abs(x - i * w) > 2) return;
+  const dir = i === 0 ? -1 : 1, k = p.dataset.pager, t = today();
+  if (k === 'wk') { day = addDays(day, 7 * dir); if (day > t) day = t; render(); }
+  else if (k === 'mo') { month = addMonths(month, dir); render(); }
+  else if (k === 'hmo') { hMonth = addMonths(hMonth, dir); renderStats(); }
+}
+let touching = false, settleT = null;
+document.addEventListener('scroll', e => {
+  const p = e.target.dataset?.pager && e.target; if (!p) return;
+  clearTimeout(settleT); settleT = setTimeout(() => settlePager(p), 'onscrollend' in window ? 300 : 90);
+}, true);
+document.addEventListener('scrollend', e => { if (e.target.dataset?.pager) { clearTimeout(settleT); settlePager(e.target); } }, true);
+document.addEventListener('touchstart', () => { touching = true; }, { passive: true, capture: true });
+const untouch = e => {
+  touching = e.touches.length > 0;
+  if (!touching) setTimeout(() => document.querySelectorAll('.pager').forEach(settlePager), 120);
+};
+document.addEventListener('touchend', untouch, { capture: true });
+document.addEventListener('touchcancel', untouch, { capture: true });
+
+const weekEnd = d => addDays(today(), -7 * Math.floor(between(d, today()) / 7));
+function weekPage(end) {
   const t = today();
-  let html = `<div class="week" data-swipe="wk"><button class="nav" data-act="wk" data-n="-7" aria-label="שבוע קודם">${PREV}</button><div class="days">`;
+  let html = '<div class="days">';
   for (let i = 6; i >= 0; i--) {
-    const d = addDays(anchor, -i);
-    html += `<button class="d ${d === day ? 'sel' : ''} ${d === t ? 'today' : ''} ${isOff(d) ? 'off' : ''}" data-act="day" data-d="${d}">
-      <span class="l">${LETTERS[dow(d)]}</span><span class="r" data-k="w${d}" style="--p:${dayRatio(d)}"><span>${D(d).getDate()}</span></span></button>`;
+    const d = addDays(end, -i);
+    html += `<button class="d ${d === day ? 'sel' : ''} ${d === t ? 'today' : ''} ${isOff(d) ? 'off' : ''}" data-act="day" data-d="${d}" data-k="d${d}" ${d > t ? 'disabled' : ''}>
+      <span class="l">${LETTERS[dow(d)]}</span><span class="r" data-k="w${d}" style="--p:${d > t ? 0 : dayRatio(d)}"><span>${D(d).getDate()}</span></span></button>`;
   }
-  return html + `</div><button class="nav" data-act="wk" data-n="7" aria-label="שבוע הבא" ${anchor >= t ? 'disabled' : ''}>${NEXT}</button></div>`;
+  return html + '</div>';
+}
+function weekStrip() {
+  const t = today(), end = weekEnd(day);
+  return `<div class="week"><button class="nav" data-act="wk" data-n="-1" aria-label="שבוע קודם">${PREV}</button>
+    ${pager('wk', [weekPage(addDays(end, -7)), weekPage(end), end < t && weekPage(addDays(end, 7))])}
+    <button class="nav" data-act="wk" data-n="1" aria-label="שבוע הבא" ${end >= t ? 'disabled' : ''}>${NEXT}</button></div>`;
 }
 
 function habitCard(h) {
@@ -319,17 +365,26 @@ const calHead = () => LETTERS.map(l => `<span class="h">${l}</span>`).join('');
 const monthNav = (act, ym) => `<div class="mh"><button class="nav" data-act="${act}" data-n="-1" aria-label="חודש קודם">${PREV}</button>
   <b>${monthName(ym)}</b><button class="nav" data-act="${act}" data-n="1" aria-label="חודש הבא" ${ym >= today().slice(0, 7) ? 'disabled' : ''}>${NEXT}</button></div>`;
 
-function monthCard() {
+function monthPage(ym) {
   const t = today();
-  let g = calHead(), done = 0, total = 0, perfect = 0;
-  for (const d of monthCells(month)) {
-    if (d.slice(0, 7) !== month) { g += '<span></span>'; continue; }
+  let g = calHead();
+  for (const d of monthCells(ym)) {
+    if (d.slice(0, 7) !== ym) { g += '<span></span>'; continue; }
     const fu = d > t, off = isOff(d), s = fu || off ? { n: 0, c: 0 } : dayStats(d);
-    done += s.c; total += s.n; if (s.n && s.c === s.n) perfect++;
     g += `<button class="cd ${d === t ? 'today' : ''} ${off ? 'off' : ''}" data-act="goday" data-d="${d}" ${fu ? 'disabled' : ''}>
       <span class="r" data-k="m${d}" style="--p:${s.n ? Math.round(100 * s.c / s.n) : 0}"><span>${+d.slice(8)}</span></span></button>`;
   }
-  return `<div class="panel">${monthNav('mo', month)}<div class="cal" data-swipe="mo">${g}</div></div>
+  return monthNav('mo', ym) + `<div class="cal">${g}</div>`;
+}
+function monthCard() {
+  const t = today();
+  let done = 0, total = 0, perfect = 0;
+  for (const d of monthCells(month)) {
+    if (d.slice(0, 7) !== month || d > t || isOff(d)) continue;
+    const s = dayStats(d); done += s.c; total += s.n; if (s.n && s.c === s.n) perfect++;
+  }
+  const cur = month >= t.slice(0, 7);
+  return `<div class="panel">${pager('mo', [monthPage(addMonths(month, -1)), monthPage(month), !cur && monthPage(addMonths(month, 1))])}</div>
     <div class="stats">
       <div class="stat"><b>${total ? Math.round(100 * done / total) : 0}%</b><span>ביצוע בחודש</span></div>
       <div class="stat"><b>${perfect}</b><span>ימים מושלמים בחודש</span></div>
@@ -353,17 +408,20 @@ function yearCard() {
 function openStats(id) { statsId = id; hMonth = today().slice(0, 7); renderStats(true); }
 function renderStats(first) {
   const h = byId(statsId); if (!h) return closeSheet();
-  if (first) return openSheet(statsHtml(h));
-  const top = sheet.scrollTop; sheet.innerHTML = `<div class="grab"></div>` + statsHtml(h); sheet.scrollTop = top;
+  if (first) { openSheet(statsHtml(h)); return centerPagers(sheet); }
+  const top = sheet.scrollTop; sheet.innerHTML = `<div class="grab"></div>` + statsHtml(h); sheet.scrollTop = top; centerPagers(sheet);
 }
 function statsHtml(h) {
   const t = today(), c = consistency(h), st = habitStats(h), cur = streakCount(h), unit = h.freq.type === 'weekly' ? 'שבועות' : 'ימים';
-  let g = calHead();
-  for (const d of monthCells(hMonth)) {
-    if (d.slice(0, 7) !== hMonth) { g += '<span></span>'; continue; }
-    const cls = d > t ? 'fu' : isDone(h, d) ? 'on' : isSkip(h, d) ? 'sk' : amount(h, d) ? 'pa' : '';
-    g += `<button class="hc ${cls} ${d === t ? 'today' : ''}" data-act="hday" data-d="${d}" ${d > t ? 'disabled' : ''}>${+d.slice(8)}</button>`;
-  }
+  const page = ym => {
+    let g = calHead();
+    for (const d of monthCells(ym)) {
+      if (d.slice(0, 7) !== ym) { g += '<span></span>'; continue; }
+      const cls = d > t ? 'fu' : isDone(h, d) ? 'on' : isSkip(h, d) ? 'sk' : amount(h, d) ? 'pa' : '';
+      g += `<button class="hc ${cls} ${d === t ? 'today' : ''}" data-act="hday" data-d="${d}" ${d > t ? 'disabled' : ''}>${+d.slice(8)}</button>`;
+    }
+    return monthNav('hmo', ym) + `<div class="cal">${g}</div>`;
+  };
   const wd = LETTERS.map(() => [0, 0]);
   for (let i = 0; i < 84; i++) {
     const d = addDays(t, -i); if (d < h.created) break;
@@ -378,7 +436,7 @@ function statsHtml(h) {
       <div class="stat"><b>${cur}</b><span>רצף נוכחי (${unit})</span></div>
       <div class="stat"><b>${st.best}</b><span>שיא רצף (${unit})</span></div>
       <div class="stat"><b>${st.total}</b><span>פעמים בסך הכול</span></div></div>
-    <div class="panel">${monthNav('hmo', hMonth)}<div class="cal" data-swipe="hmo">${g}</div>
+    <div class="panel">${pager('hmo', [page(addMonths(hMonth, -1)), page(hMonth), hMonth < t.slice(0, 7) && page(addMonths(hMonth, 1))])}
       <p class="note" style="text-align:center">לחיצה על יום מסמנת או מבטלת אותו</p></div>
     <h2>לפי ימים בשבוע (12 שבועות אחרונים)</h2><div class="panel" style="margin-top:0"><div class="wd">${bars}</div></div>
     <div class="btns"><button class="btn soft" data-act="edit" data-id="${h.id}">עריכת ההרגל</button><button class="btn" data-act="close">סגירה</button></div></div>`;
@@ -404,11 +462,6 @@ function toggleSkip(id) {
   save(); render();
   if (prev === 's') return toast('הדילוג בוטל');
   toast(`דילגת על "${h.name}"`, () => { if (prev === undefined) delete h.log[d]; else h.log[d] = prev; save(); render(); });
-}
-function shiftWeek(n) {
-  anchor = addDays(anchor, n); if (anchor > today()) anchor = today();
-  if (day > anchor || day < addDays(anchor, -6)) day = anchor;
-  render();
 }
 function celebrate() {
   const box = document.createElement('div'); box.className = 'confetti';
@@ -659,7 +712,7 @@ function doImport() {
     if (!it.include || !it.name.trim()) return;
     S.habits.push(newHabit({ ...it, color: (S.habits.length + i) % COLORS.length })); n++;
   });
-  save(); closeSheet(); view = 'today'; day = anchor = today(); render(); toast(`נוספו ${n} הרגלים`);
+  save(); closeSheet(); view = 'today'; day = today(); render(); toast(`נוספו ${n} הרגלים`);
 }
 
 // ---------- backup ----------
@@ -697,20 +750,17 @@ function asText() {
 document.addEventListener('click', async e => {
   if (Date.now() - noClick < 400) return;
   const go = e.target.closest('[data-go]');
-  if (go) { view = go.dataset.go; if (view === 'today') day = anchor = today(); render(); window.scrollTo(0, 0); return; }
+  if (go) { view = go.dataset.go; if (view === 'today') day = today(); render(); window.scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]');
   if (!el) { if (e.target === veil) closeSheet(); return; }
   const id = el.dataset.id;
   switch (el.dataset.act) {
     case 'quick': openQuick(); break;
     case 'close': closeSheet(); break;
-    case 'day': day = el.dataset.d; if (day === today()) anchor = day; render(); break;
-    case 'wk': shiftWeek(+el.dataset.n); break;
-    case 'mo': month = addMonths(month, +el.dataset.n); render(); break;
-    case 'hmo': hMonth = addMonths(hMonth, +el.dataset.n); renderStats(); break;
+    case 'day': day = el.dataset.d; render(); break;
+    case 'wk': case 'mo': case 'hmo': stepPager(el.dataset.act, +el.dataset.n); break;
     case 'goday': {
-      const t = today(); day = el.dataset.d; anchor = addDays(day, 3) > t ? t : addDays(day, 3);
-      view = 'today'; render(); window.scrollTo(0, 0); break;
+      day = el.dataset.d; view = 'today'; render(); window.scrollTo(0, 0); break;
     }
     case 'stats': openStats(id); break;
     case 'hday': {
@@ -727,7 +777,7 @@ document.addEventListener('click', async e => {
     case 'unoff': delete S.off[day]; save(); render(); toast('יום החופש בוטל'); break;
     case 'daystart': {
       S.settings = S.settings || {}; S.settings.dayStart = +el.dataset.v;
-      save(); day = anchor = today(); render(); toast('נשמר'); break;
+      save(); day = today(); render(); toast('נשמר'); break;
     }
     case 'tick': {
       const h = byId(id), T = tgt(h), s0 = dayStats(day);
@@ -817,7 +867,7 @@ document.addEventListener('keydown', e => {
 (() => {
   let y0 = null, dy = 0, ly = 0, lt = 0, v = 0;
   sheet.addEventListener('touchstart', e => {
-    if (sheet.scrollTop <= 0 && !e.target.closest('input,textarea,[data-swipe]')) { y0 = ly = e.touches[0].clientY; lt = e.timeStamp; dy = v = 0; }
+    if (sheet.scrollTop <= 0 && !e.target.closest('input,textarea,[data-swipe],[data-pager]')) { y0 = ly = e.touches[0].clientY; lt = e.timeStamp; dy = v = 0; }
   }, { passive: true });
   sheet.addEventListener('touchmove', e => {
     if (y0 == null) return;
@@ -834,45 +884,41 @@ document.addEventListener('keydown', e => {
   });
 })();
 
-// Horizontal swipes: weeks and months (RTL, so dragging right moves forward in time), and a habit card to skip it.
+// Swipe a habit card sideways to skip it: 1:1 with the finger, resistance past the threshold.
 (() => {
   let s = null;
+  const SKIP = 80;
   document.addEventListener('touchstart', e => {
     const el = e.target.closest('[data-swipe]');
-    s = el && e.touches.length === 1 ? { el, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, lock: null } : null;
+    s = el && e.touches.length === 1 ? { el, x0: e.touches[0].clientX, y0: e.touches[0].clientY, x: 0, lock: null } : null;
   }, { passive: true });
   document.addEventListener('touchmove', e => {
     if (!s || dragging) return;
     if (e.touches.length > 1) { s.el.style.transform = ''; s = null; return; }
-    const dx = e.touches[0].clientX - s.x, dy = e.touches[0].clientY - s.y;
+    const dx = e.touches[0].clientX - s.x0, dy = e.touches[0].clientY - s.y0;
     if (!s.lock && Math.hypot(dx, dy) > 8) s.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
     if (s.lock !== 'x') return;
-    e.preventDefault(); s.dx = dx;
-    const card = s.el.dataset.swipe === 'card';
+    e.preventDefault();
+    const a = Math.abs(dx);
+    s.x = Math.sign(dx) * (a < SKIP ? a : SKIP + (a - SKIP) * 0.3);
     s.el.style.transition = 'none';
-    s.el.style.transform = `translateX(${card ? Math.max(-110, Math.min(110, dx)) : Math.max(-40, Math.min(40, dx / 2))}px)`;
+    s.el.style.transform = `translateX(${s.x}px)`;
   }, { passive: false });
   const end = () => {
     if (!s) return;
-    const { el, dx, lock } = s; s = null;
-    el.style.transition = ''; el.style.transform = '';
+    const { el, x, lock } = s; s = null;
     if (lock !== 'x') return;
     noClick = Date.now();
-    if (Math.abs(dx) >= 50) onSwipe(el, dx > 0 ? 1 : -1, Math.abs(dx));
+    if (Math.abs(x) >= SKIP) {
+      haptic(); toggleSkip(el.dataset.id);
+      main.querySelector(`.card[data-id="${el.dataset.id}"]`)?.animate([{ transform: `translateX(${x}px)` }, { transform: 'none' }], { duration: 420, easing: EASE });
+    } else {
+      el.style.transition = `transform .4s ${EASE}`; el.style.transform = '';
+    }
   };
   document.addEventListener('touchend', end);
   document.addEventListener('touchcancel', end);
 })();
-function onSwipe(el, dir, dist) {
-  const k = el.dataset.swipe, t = today();
-  if (k === 'card') { if (dist >= 80) toggleSkip(el.dataset.id); return; }
-  if (k === 'wk') { if (dir > 0 && anchor >= t) return; shiftWeek(dir * 7); }
-  else if (k === 'mo') { if (dir > 0 && month >= t.slice(0, 7)) return; month = addMonths(month, dir); render(); }
-  else if (k === 'hmo') { if (dir > 0 && hMonth >= t.slice(0, 7)) return; hMonth = addMonths(hMonth, dir); renderStats(); }
-  document.querySelector(`[data-swipe="${k}"]`)?.animate(
-    [{ transform: `translateX(${-dir * 40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-    { duration: 240, easing: 'cubic-bezier(.23,1,.32,1)' });
-}
 
 // Pull down at the top of "today" to open the filter.
 (() => {
