@@ -8,6 +8,8 @@ const LETTERS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const CHECK = '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const ICON = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const PREV = ICON('m9 6 6 6-6 6'), NEXT = ICON('m15 6-6 6 6 6'), CLOSE = ICON('M6 6l12 12M18 6 6 18'), UP = ICON('M12 19V5M6 11l6-6 6 6'), DOWN = ICON('M12 5v14M6 13l6 6 6-6');
 
 let S = load();
 let view = 'today', day = today(), anchor = day, draft = null, imp = null, popId = null;
@@ -165,15 +167,39 @@ function consistency(h) {
   return { pct: Math.round(100 * got / (weeks * h.freq.times)), days };
 }
 
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1700);
+function toast(msg, undo) {
+  const t = $('#toast'); t.textContent = msg;
+  if (undo) {
+    const b = document.createElement('button'); b.textContent = 'בטל';
+    b.onclick = () => { t.classList.remove('show'); undo(); }; t.append(b);
+  }
+  t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), undo ? 4000 : 1700);
 }
+
+// iPhone Safari has no navigator.vibrate; toggling a hidden iOS switch gives a light haptic tap.
+const haptic = (() => {
+  let l;
+  return () => {
+    if (navigator.vibrate) return navigator.vibrate(10);
+    if (!l) { l = document.createElement('label'); l.hidden = true; l.innerHTML = '<input type="checkbox" switch>'; document.body.append(l); }
+    l.click();
+  };
+})();
 
 // ---------- views ----------
 function render() {
   document.querySelectorAll('.tabbar [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === view));
+  const was = {};
+  main.querySelectorAll('[data-k]').forEach(el => was[el.dataset.k] = [el.className, el.getAttribute('style')]);
   main.innerHTML = view === 'today' ? viewToday() : view === 'progress' ? viewProgress() : viewSettings();
+  const moved = [];
+  main.querySelectorAll('[data-k]').forEach(el => {
+    const w = was[el.dataset.k], now = [el.className, el.getAttribute('style')];
+    if (!w || (w[0] === now[0] && w[1] === now[1])) return;
+    el.className = w[0]; el.setAttribute('style', w[1] || ''); moved.push([el, now]);
+  });
+  if (moved.length) { main.offsetWidth; moved.forEach(([el, [c, st]]) => { el.className = c; el.setAttribute('style', st || ''); }); }
   const yr = main.querySelector('.year'); if (yr) yr.scrollLeft = -yr.scrollWidth;
   if (popId) { main.querySelector(`.card[data-id="${popId}"]`)?.classList.add('pop'); popId = null; }
 }
@@ -187,13 +213,13 @@ function emptyState() {
 
 function weekStrip() {
   const t = today();
-  let html = `<div class="week" data-swipe="wk"><button class="nav" data-act="wk" data-n="-7" aria-label="שבוע קודם">›</button><div class="days">`;
+  let html = `<div class="week" data-swipe="wk"><button class="nav" data-act="wk" data-n="-7" aria-label="שבוע קודם">${PREV}</button><div class="days">`;
   for (let i = 6; i >= 0; i--) {
     const d = addDays(anchor, -i);
     html += `<button class="d ${d === day ? 'sel' : ''} ${d === t ? 'today' : ''} ${isOff(d) ? 'off' : ''}" data-act="day" data-d="${d}">
-      <span class="l">${LETTERS[dow(d)]}</span><span class="r" style="--p:${dayRatio(d)}"><span>${D(d).getDate()}</span></span></button>`;
+      <span class="l">${LETTERS[dow(d)]}</span><span class="r" data-k="w${d}" style="--p:${dayRatio(d)}"><span>${D(d).getDate()}</span></span></button>`;
   }
-  return html + `</div><button class="nav" data-act="wk" data-n="7" aria-label="שבוע הבא" ${anchor >= t ? 'disabled' : ''}>‹</button></div>`;
+  return html + `</div><button class="nav" data-act="wk" data-n="7" aria-label="שבוע הבא" ${anchor >= t ? 'disabled' : ''}>${NEXT}</button></div>`;
 }
 
 function habitCard(h) {
@@ -206,10 +232,10 @@ function habitCard(h) {
   if (F('streaks')) { const s = streak(h); if (s) parts.push(s); }
   if (F('reminders') && h.remind) parts.push(`⏰ ${h.remind}`);
   const fill = T > 1 && !done ? Math.round(100 * a / T) : 0;
-  return `<div class="card ${done ? 'done' : ''} ${met ? 'met' : ''} ${skip ? 'skip' : ''}" data-id="${h.id}" ${F('skip') && !isOff(day) ? 'data-swipe="card"' : ''} style="--c:${COLORS[h.color]};--f:${fill}%">
+  return `<div class="card ${done ? 'done' : ''} ${met ? 'met' : ''} ${skip ? 'skip' : ''}" data-id="${h.id}" data-k="c${h.id}" ${F('skip') && !isOff(day) ? 'data-swipe="card"' : ''} style="--c:${COLORS[h.color]};--f:${fill}%">
     <button class="emo" data-act="edit" data-id="${h.id}">${esc(h.emoji)}</button>
     <div class="t" data-act="edit" data-id="${h.id}"><div class="n">${esc(h.name)}</div>${parts.length ? `<div class="meta">${parts.join(' · ')}</div>` : ''}</div>
-    <button class="tick ${T > 1 && !done ? 'plus' : ''}" data-act="tick" data-id="${h.id}" aria-label="סמן">${T > 1 && !done ? '+1' : CHECK}</button></div>`;
+    <button class="tick ${T > 1 && !done ? 'plus' : ''}" data-act="tick" data-id="${h.id}" aria-label="סמן">${T > 1 && !done ? '<span dir="ltr">+1</span>' : CHECK}</button></div>`;
 }
 
 function viewToday() {
@@ -228,7 +254,7 @@ function viewToday() {
   if (!list.length) return html + `<div class="empty"><p>אין הרגלים פעילים ליום הזה.</p></div>`;
   const open = list.filter(h => !metForWeek(h, day)), met = list.filter(h => metForWeek(h, day));
   const counted = open.filter(h => !isSkip(h, day)), done = counted.filter(h => isDone(h, day)).length;
-  if (!off) html += `<div class="summary"><span>${done} מתוך ${counted.length}</span><span class="bar"><i style="width:${counted.length ? 100 * done / counted.length : 0}%"></i></span></div>`;
+  if (!off) html += `<div class="summary"><span>${done} מתוך ${counted.length}</span><span class="bar"><i data-k="sum" style="width:${counted.length ? 100 * done / counted.length : 0}%"></i></span></div>`;
   const closed = h => isDone(h, day) || isSkip(h, day);
   const pass = h => (filt.st === 'all' || (filt.st === 'done') === closed(h)) && (filt.tm === 'all' || h.time === filt.tm);
   let shown = 0;
@@ -249,13 +275,13 @@ function filterBar() {
   const times = TIME_ORDER.filter(t => S.habits.some(h => activeOn(h, day) && h.time === t));
   return `<div class="filt">${chip('st', 'all', 'הכל')}${chip('st', 'open', 'נשאר לעשות')}${chip('st', 'done', 'בוצע')}
     ${times.length > 1 ? `<span class="sep"></span>${chip('tm', 'all', 'כל השעות')}${times.map(t => chip('tm', t, TIMES[t])).join('')}` : ''}
-    <span class="sep"></span><button class="chip" data-act="filtx" aria-label="סגירת הסינון">✕</button></div>`;
+    <span class="sep"></span><button class="chip" data-act="filtx" aria-label="סגירת הסינון">${CLOSE}</button></div>`;
 }
 
 function dotGrid(h) {
-  const t = today(), start = addDays(weekStart(t), -7 * 15);
+  const t = today(), start = addDays(weekStart(t), -7 * 25);
   let cells = '';
-  for (let i = 0; i < 16 * 7; i++) {
+  for (let i = 0; i < 26 * 7; i++) {
     const d = addDays(start, i);
     cells += `<i class="${d > t ? 'fu' : isDone(h, d) ? 'on' : isSkip(h, d) ? 'sk' : amount(h, d) ? 'pa' : ''}"></i>`;
   }
@@ -290,8 +316,8 @@ function miniRow(h, extra) {
 }
 
 const calHead = () => LETTERS.map(l => `<span class="h">${l}</span>`).join('');
-const monthNav = (act, ym) => `<div class="mh"><button class="nav" data-act="${act}" data-n="-1" aria-label="חודש קודם">›</button>
-  <b>${monthName(ym)}</b><button class="nav" data-act="${act}" data-n="1" aria-label="חודש הבא" ${ym >= today().slice(0, 7) ? 'disabled' : ''}>‹</button></div>`;
+const monthNav = (act, ym) => `<div class="mh"><button class="nav" data-act="${act}" data-n="-1" aria-label="חודש קודם">${PREV}</button>
+  <b>${monthName(ym)}</b><button class="nav" data-act="${act}" data-n="1" aria-label="חודש הבא" ${ym >= today().slice(0, 7) ? 'disabled' : ''}>${NEXT}</button></div>`;
 
 function monthCard() {
   const t = today();
@@ -301,7 +327,7 @@ function monthCard() {
     const fu = d > t, off = isOff(d), s = fu || off ? { n: 0, c: 0 } : dayStats(d);
     done += s.c; total += s.n; if (s.n && s.c === s.n) perfect++;
     g += `<button class="cd ${d === t ? 'today' : ''} ${off ? 'off' : ''}" data-act="goday" data-d="${d}" ${fu ? 'disabled' : ''}>
-      <span class="r" style="--p:${s.n ? Math.round(100 * s.c / s.n) : 0}"><span>${+d.slice(8)}</span></span></button>`;
+      <span class="r" data-k="m${d}" style="--p:${s.n ? Math.round(100 * s.c / s.n) : 0}"><span>${+d.slice(8)}</span></span></button>`;
   }
   return `<div class="panel">${monthNav('mo', month)}<div class="cal" data-swipe="mo">${g}</div></div>
     <div class="stats">
@@ -318,10 +344,10 @@ function yearCard() {
     if (d > t) { cells += '<i class="fu"></i>'; continue; }
     if (isOff(d)) { cells += '<i class="off"></i>'; continue; }
     const s = dayStats(d);
-    cells += s.n ? `<i style="--p:${Math.round(100 * s.c / s.n)}%" title="${fmt(d)}"></i>` : '<i></i>';
+    cells += s.n ? `<i style="--h:${Math.round(100 * s.c / s.n)}%" title="${fmt(d)}"></i>` : '<i></i>';
   }
   return `<h2>השנה האחרונה</h2><div class="panel" style="margin-top:0"><div class="year">${cells}</div>
-    <div class="legend"><span>פחות</span><i style="--p:0%"></i><i style="--p:35%"></i><i style="--p:70%"></i><i style="--p:100%"></i><span>יותר</span></div></div>`;
+    <div class="legend"><span>פחות</span><i style="--h:0%"></i><i style="--h:35%"></i><i style="--h:70%"></i><i style="--h:100%"></i><span>יותר</span></div></div>`;
 }
 
 function openStats(id) { statsId = id; hMonth = today().slice(0, 7); renderStats(true); }
@@ -373,9 +399,11 @@ function setOff(from, to) {
   save(); closeSheet(); render(); toast(from === to ? 'סומן כיום חופש 🏖' : `${between(from, to) + 1} ימי חופש סומנו 🏖`);
 }
 function toggleSkip(id) {
-  const h = byId(id);
-  if (h.log[day] === 's') delete h.log[day]; else h.log[day] = 's';
-  save(); render(); toast(h.log[day] === 's' ? `דילגת על "${h.name}"` : 'הדילוג בוטל');
+  const h = byId(id), d = day, prev = h.log[d];
+  if (prev === 's') delete h.log[d]; else h.log[d] = 's';
+  save(); render();
+  if (prev === 's') return toast('הדילוג בוטל');
+  toast(`דילגת על "${h.name}"`, () => { if (prev === undefined) delete h.log[d]; else h.log[d] = prev; save(); render(); });
 }
 function shiftWeek(n) {
   anchor = addDays(anchor, n); if (anchor > today()) anchor = today();
@@ -455,7 +483,9 @@ async function pushOff() {
 }
 
 // ---------- sheets ----------
-function openSheet(html) { sheet.innerHTML = `<div class="grab"></div>` + html; veil.classList.add('open'); }
+function openSheet(html, head) {
+  sheet.innerHTML = (head ? '' : `<div class="grab"></div>`) + html; sheet.scrollTop = 0; veil.classList.add('open');
+}
 function closeSheet() { veil.classList.remove('open'); draft = null; imp = null; }
 
 function chipRow(group, items, cur) {
@@ -466,7 +496,8 @@ const freqKey = f => f.type === 'daily' ? 'd' : String(f.times);
 
 function habitForm(isNew) {
   const d = draft;
-  let html = `<h3>${isNew ? 'הרגל חדש' : 'עריכה'}</h3>`;
+  let html = `<div class="shead"><div class="grab"></div><button class="btn link" data-act="close">ביטול</button>
+    <h3>${isNew ? 'הרגל חדש' : 'עריכה'}</h3><button class="btn sm" data-act="${isNew ? 'add' : 'save'}">${isNew ? 'הוסף' : 'שמור'}</button></div>`;
   if (!isNew && view === 'today' && F('skip') && activeOn(d, day)) {
     const sk = d.log[day] === 's';
     html += `<button class="btn soft full" style="margin-top:12px" data-act="skip">${sk ? `ביטול הדילוג (${dayLabel(day)})` : `דילוג על ${dayLabel(day)} ⏭`}</button>`;
@@ -488,15 +519,14 @@ function habitForm(isNew) {
       <label>עד תאריך (לא חובה)</label><input type="date" id="funtil" value="${d.until || ''}">
       <label>הערה</label><textarea id="fnote" placeholder="למה זה חשוב לי, איך עושים את זה...">${esc(d.note)}</textarea>`;
   } else if (extra) html += `<details class="more"><summary>אפשרויות נוספות</summary>${extra}</details>`;
-  html += `<div class="btns"><button class="btn" data-act="${isNew ? 'add' : 'save'}">${isNew ? 'הוסף' : 'שמור'}</button><button class="btn soft" data-act="close">ביטול</button></div>`;
-  if (isNew) html += `<button class="btn link full" data-act="import">יש לך רשימה או פתק? ייבוא חכם</button>`;
-  else html += `<button class="btn danger full" data-act="del">מחיקת ההרגל</button>`;
+  if (isNew) html += `<button class="btn link full" style="margin-top:14px" data-act="import">יש לך רשימה או פתק? ייבוא חכם</button>`;
+  else html += `<button class="btn danger full" style="margin-top:18px" data-act="del">מחיקת ההרגל</button>`;
   return html;
 }
 
 function openQuick() {
   draft = { emoji: '🌱', name: '', freq: { type: 'daily', times: 7 }, time: 'any', color: S.habits.length % COLORS.length };
-  openSheet(habitForm(true));
+  openSheet(habitForm(true), true);
 }
 const dayLabel = d => d === today() ? 'היום' : d === addDays(today(), -1) ? 'אתמול' : `יום ${DAYS[dow(d)]}`;
 
@@ -504,8 +534,8 @@ function openOrder() {
   const list = S.habits.filter(h => h.status !== 'later');
   openSheet(`<h3>סידור ההרגלים</h3><p class="sub">החיצים מזיזים הרגל למעלה או למטה. אפשר גם ללחוץ לחיצה ארוכה על הרגל במסך היום ולגרור אותו.</p>
     ${list.map((h, i) => `<div class="ii" style="--c:${COLORS[h.color]}"><div class="emo">${esc(h.emoji)}</div><div class="t"><div class="n">${esc(h.name)}</div></div>
-      <button class="btn sm soft" data-act="mv" data-id="${h.id}" data-n="-1" ${i ? '' : 'disabled'} aria-label="למעלה">↑</button>
-      <button class="btn sm soft" data-act="mv" data-id="${h.id}" data-n="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="למטה">↓</button></div>`).join('')}
+      <button class="btn sm soft" data-act="mv" data-id="${h.id}" data-n="-1" ${i ? '' : 'disabled'} aria-label="למעלה">${UP}</button>
+      <button class="btn sm soft" data-act="mv" data-id="${h.id}" data-n="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="למטה">${DOWN}</button></div>`).join('')}
     <div class="btns"><button class="btn" data-act="close">סיום</button></div>`);
 }
 function move(id, n) {
@@ -518,7 +548,7 @@ function move(id, n) {
 function openEdit(id) {
   const h = byId(id); if (!h) return;
   draft = { ...h, freq: { ...h.freq } };
-  openSheet(habitForm(false));
+  openSheet(habitForm(false), true);
 }
 function readForm() {
   draft.name = $('#fname').value.trim();
@@ -707,6 +737,7 @@ document.addEventListener('click', async e => {
         if (next >= T) popId = id;
       } else if (isDone(h, day)) delete h.log[day];
       else { h.log[day] = true; popId = id; }
+      if (popId) haptic();
       save(); render();
       const s1 = dayStats(day);
       if (F('celebrate') && s1.n && s1.c === s1.n && s0.c < s0.n) celebrate();
@@ -736,7 +767,12 @@ document.addEventListener('click', async e => {
       if (!readForm()) return;
       Object.assign(byId(draft.id), draft); save(); closeSheet(); render(); break;
     }
-    case 'del': if (confirm('למחוק את ההרגל וההיסטוריה שלו?')) { S.habits = S.habits.filter(h => h.id !== draft.id); save(); closeSheet(); render(); } break;
+    case 'del': {
+      const h = byId(draft.id), i = S.habits.indexOf(h);
+      S.habits.splice(i, 1); save(); closeSheet(); render();
+      toast('ההרגל נמחק', () => { S.habits.splice(i, 0, h); save(); render(); });
+      break;
+    }
     case 'master': e.stopPropagation(); byId(id).status = 'mastered'; save(); render(); toast('כל הכבוד! הועבר להוטמעו'); break;
     case 'activate': byId(id).status = 'active'; save(); render(); toast('נוסף למעקב היומי'); break;
     case 'import': openImport(); break;
@@ -779,17 +815,21 @@ document.addEventListener('keydown', e => {
 
 // Swipe the sheet down to close it, like native iOS sheets.
 (() => {
-  let y0 = null, dy = 0;
-  sheet.addEventListener('touchstart', e => { if (sheet.scrollTop <= 0 && !e.target.closest('input,textarea,[data-swipe]')) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
+  let y0 = null, dy = 0, ly = 0, lt = 0, v = 0;
+  sheet.addEventListener('touchstart', e => {
+    if (sheet.scrollTop <= 0 && !e.target.closest('input,textarea,[data-swipe]')) { y0 = ly = e.touches[0].clientY; lt = e.timeStamp; dy = v = 0; }
+  }, { passive: true });
   sheet.addEventListener('touchmove', e => {
     if (y0 == null) return;
-    dy = Math.max(0, e.touches[0].clientY - y0);
+    const y = e.touches[0].clientY;
+    if (e.timeStamp > lt) { v = (y - ly) / (e.timeStamp - lt); ly = y; lt = e.timeStamp; }
+    dy = Math.max(0, y - y0);
     if (dy > 0) { sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`; }
   }, { passive: true });
   sheet.addEventListener('touchend', () => {
     if (y0 == null) return;
     sheet.style.transition = ''; sheet.style.transform = '';
-    if (dy > 110) closeSheet();
+    if (dy > 110 || (dy > 24 && v > 0.5)) closeSheet();
     y0 = null;
   });
 })();
