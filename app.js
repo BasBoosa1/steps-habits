@@ -343,7 +343,10 @@ function dotGrid(h) {
 
 function viewProgress() {
   if (!S.habits.length) return emptyState();
-  let html = `<div class="top"><h1>התקדמות</h1></div>` + monthCard() + yearCard();
+  const nm = S.habits.filter(h => h.status === 'mastered').length, nl = S.habits.filter(h => h.status === 'later').length;
+  let html = `<div class="top"><h1>התקדמות</h1>${nm || nl ? `<div class="acts">
+    ${nm ? `<button class="back muted" data-act="shelf" data-v="mastered">הוטמעו · ${nm}</button>` : ''}
+    ${nl ? `<button class="back muted" data-act="shelf" data-v="later">לעתיד · ${nl}</button>` : ''}</div>` : ''}</div>` + monthCard() + yearCard();
   const act = S.habits.filter(h => h.status === 'active');
   if (act.length) html += `<h2>לפי הרגל · לחיצה לפרטים</h2>`;
   for (const h of act) {
@@ -356,11 +359,21 @@ function viewProgress() {
       ${ready ? `<div class="hint"><span>${c.pct}% ב-4 השבועות האחרונים. נראה שזה כבר הוטמע.</span>
         <button class="btn sm" data-act="master" data-id="${h.id}">הוטמע ✓</button></div>` : ''}</div>`;
   }
-  const mastered = S.habits.filter(h => h.status === 'mastered');
-  if (mastered.length) html += `<h2>הוטמעו</h2>` + mastered.map(h => miniRow(h, '')).join('');
-  const later = S.habits.filter(h => h.status === 'later');
-  if (later.length) html += `<h2>לעתיד</h2>` + later.map(h => miniRow(h, `<button class="btn sm soft" data-act="activate" data-id="${h.id}">להתחיל</button>`)).join('');
   return html;
+}
+
+// Mastered and future habits live one tap away from the top of Progress, in a sheet.
+let shelf = null;
+function openShelf(st) {
+  const list = S.habits.filter(h => h.status === st);
+  if (!list.length) return closeSheet();
+  shelf = st;
+  const top = sheet.scrollTop, open = veil.classList.contains('open');
+  openSheet(`<h3>${st === 'mastered' ? 'הוטמעו' : 'לעתיד'}</h3>
+    <p class="sub">${st === 'mastered' ? 'הרגלים שכבר נהיו חלק ממך. לא נספרים במעקב היומי.' : 'הרגלים שתרצה להתחיל בהמשך. לחיצה על "להתחיל" מוסיפה אותם למעקב.'}</p>
+    ${list.map(h => miniRow(h, `<button class="btn sm soft" data-act="activate" data-id="${h.id}">${st === 'mastered' ? 'חזרה למעקב' : 'להתחיל'}</button>`)).join('')}
+    <div class="btns"><button class="btn" data-act="close">סיום</button></div>`);
+  if (open) sheet.scrollTop = top;
 }
 
 function miniRow(h, extra) {
@@ -550,7 +563,7 @@ async function pushOff() {
 function openSheet(html, head) {
   sheet.innerHTML = (head ? '' : `<div class="grab"></div>`) + html; sheet.scrollTop = 0; veil.classList.add('open');
 }
-function closeSheet() { commitEdit(); veil.classList.remove('open'); draft = null; imp = null; }
+function closeSheet() { commitEdit(); veil.classList.remove('open'); draft = null; imp = null; shelf = null; }
 // Write the open edit form straight into the habit (no save button).
 function commitEdit() {
   clearTimeout(commitEdit.t);
@@ -878,7 +891,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'master': e.stopPropagation(); byId(id).status = 'mastered'; save(); render(); toast('כל הכבוד! הועבר להוטמעו'); break;
-    case 'activate': byId(id).status = 'active'; save(); render(); toast('נוסף למעקב היומי'); break;
+    case 'activate': byId(id).status = 'active'; save(); render(); toast('נוסף למעקב היומי'); if (shelf) openShelf(shelf); break;
+    case 'shelf': openShelf(el.dataset.v); break;
     case 'import': openImport(); break;
     case 'iparse': {
       const text = $('#itext').value; if (!text.trim()) return;
